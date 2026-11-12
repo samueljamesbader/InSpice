@@ -93,6 +93,7 @@ def test_dc_sweep():
     analysis = simulation.dc(Vin=slice(0, 5, 0.5))
 
     sweep = np.array(analysis.sweep)
+    assert analysis.sweep.name=='vin', f"Mis-identified sweep variable"
     v_out = np.array(analysis['out'])
     print(f"  Sweep points: {len(sweep)}")
     print(f"  Sweep range: {float(sweep[0]):.1f} to {float(sweep[-1]):.1f}")

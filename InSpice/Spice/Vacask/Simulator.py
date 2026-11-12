@@ -80,12 +80,14 @@ class VacaskSimulator(Simulator):
     def run(self, simulation, *args, **kwargs):
         # Determine the expected raw file name from the analysis type
         raw_filename = None
+        raw_filename_analysis = None
         for analysis in simulation._analyses.values():
             class_name = type(analysis).__name__
             if class_name in self._ANALYSIS_RAW_FILES:
                 raw_filename = self._ANALYSIS_RAW_FILES[class_name] + '.raw'
+                raw_filename_analysis = analysis
                 break
 
-        raw_file = self._vacask_server(str(simulation), raw_filename=raw_filename)
-        raw_file.simulation = simulation
+        raw_file = self._vacask_server(simulation,
+               raw_filename=raw_filename, analysis_parameters=raw_filename_analysis)
         return raw_file.to_analysis()

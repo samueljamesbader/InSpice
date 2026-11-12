@@ -28,6 +28,9 @@ import os
 import shutil
 import subprocess
 import tempfile
+from typing import Optional
+
+from InSpice.Spice.AnalysisParameters import AnalysisParameters
 
 from .RawFile import VacaskRawFile
 
@@ -108,14 +111,14 @@ class VacaskServer:
 
     ##############################################
 
-    def __call__(self, simulation_input, raw_filename=None):
+    def __call__(self, simulation, raw_filename=None, analysis_parameters=None):
         self._logger.debug('Start the VACASK subprocess')
 
         tmp_dir = tempfile.mkdtemp()
         try:
             input_filename = os.path.join(tmp_dir, 'input.sim')
             with open(input_filename, 'w') as f:
-                f.write(str(simulation_input))
+                f.write(str(simulation))
 
             command = (self._vacask_command, input_filename)
             self._logger.info('Run {}'.format(' '.join(command)))
@@ -151,7 +154,7 @@ class VacaskServer:
             with open(raw_path, 'rb') as f:
                 output = f.read()
 
-            raw_file = VacaskRawFile(output)
+            raw_file = VacaskRawFile(output, simulation=simulation, analysis_parameters=analysis_parameters)
         finally:
             shutil.rmtree(tmp_dir)
 

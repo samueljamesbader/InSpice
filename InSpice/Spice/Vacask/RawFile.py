@@ -79,10 +79,11 @@ class VacaskRawFile(RawFileAbc):
 
     ##############################################
 
-    def __init__(self, output):
+    def __init__(self, output, simulation=None, analysis_parameters=None):
         raw_data = self._read_header(output)
         self._read_variable_data(raw_data)
-        self._simulation = None
+        self._simulation = simulation
+        self._analysis_parameters = analysis_parameters
 
     ##############################################
 
@@ -168,19 +169,17 @@ class VacaskRawFile(RawFileAbc):
 
     ##############################################
 
-    def _to_dc_analysis(self):
-        # Identify sweep variable by name from DC analysis parameters
-        sweep_name = None
-        from ..AnalysisParameters import DCAnalysisParameters
-        for analysis in self._simulation._analyses.values():
-            if isinstance(analysis, DCAnalysisParameters):
-                sweep_name = str(analysis.parameters[0]).lower()
-                break
+    def _to_dc_analysis(self, sweep_variable = None):
 
-        if sweep_name and sweep_name in self.variables:
-            sweep_var = self.variables[sweep_name]
-        else:
-            # Fallback: first variable
-            sweep_var = next(iter(self.variables.values()))
+        if sweep_variable is None:
+            # Identify sweep variable by name from DC analysis parameters
+            from ..AnalysisParameters import DCAnalysisParameters
+            if not isinstance(self._analysis_parameters,DCAnalysisParameters):
+                raise ValueError("Vacask Raw File does not indicate DC sweep variable;"\
+                                 " DC analysis parameters must be explicitly specified")
+            else:
+                sweep_name = str(self._analysis_parameters.parameters[0]).lower()
+                if not (sweep_variable:=self.variables.get(sweep_name)):
+                    raise ValueError("Sweep variable from AnalysisParameters not in Raw File")
 
-        return super()._to_dc_analysis(sweep_var)
+        return super()._to_dc_analysis(sweep_variable)
