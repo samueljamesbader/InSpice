@@ -161,23 +161,41 @@ class TestVacaskNetlistGeneration(unittest.TestCase):
         server = mock.MagicMock()
         with mock.patch.object(self.simulator, '_vacask_server', server):
             self.simulator.run(simulation)
-        self.assertEqual(server.call_args.kwargs['raw_filename'], 'dc_lo.raw')
+        self.assertEqual(server.call_args.kwargs['raw_files'],
+                         {'dc_lo.raw': simulation._analyses[('dc', 'dc_lo')]})
 
     def test_run_returns_most_recent(self):
         simulation = self._make_simulation(self._divider())
         simulation.dc(Vin=slice(0, 1, 0.1), analysis_name='x', run=False)
-        server = mock.MagicMock()
+        server = mock.MagicMock(side_effect=lambda _, raw_files: {name: mock.MagicMock() for name in raw_files})
         with mock.patch.object(self.simulator, '_vacask_server', server):
             simulation.dc(Vin=slice(0, 1, 0.1), analysis_name='y')
-            self.assertEqual(server.call_args.kwargs['raw_filename'], 'y.raw')
-            self.assertIs(server.call_args.kwargs['analysis_parameters'], simulation._analyses[('dc', 'y')])
+            y = simulation._analyses[('dc', 'y')]
+            self.assertEqual(server.call_args.kwargs['raw_files'], {'y.raw': y})
             # Unnamed: the second dc replaces the first and goes last
             simulation.reset_analysis()
             simulation.dc(Vin=slice(0, 1, 0.1), run=False)
             simulation.operating_point(run=False)
             simulation.dc(Vin=slice(0, 1, 0.1))
-            self.assertEqual(server.call_args.kwargs['raw_filename'], 'dc1.raw')
+            self.assertEqual(list(server.call_args.kwargs['raw_files']), ['dc1.raw'])
             self.assertEqual(list(simulation._analyses), [('op', None), ('dc', None)])
+
+    def test_run_analyses_returns_each_named_analysis(self):
+        simulation = self._make_simulation(self._divider())
+        simulation.dc(Vin=slice(0, 1, 0.1), analysis_name='dc_lo', run=False)
+        simulation.dc(R1=slice(1e3, 2e3, 100), analysis_name='dc_r', run=False)
+        raw_files = {'dc_lo.raw': mock.MagicMock(), 'dc_r.raw': mock.MagicMock()}
+        server = mock.MagicMock(return_value=raw_files)
+        with mock.patch.object(self.simulator, '_vacask_server', server):
+            results = self.simulator.run_analyses(simulation)
+        self.assertEqual(server.call_count, 1)
+        # Each raw file is requested with its own analysis' parameters
+        self.assertEqual(server.call_args.kwargs['raw_files'],
+                         {name + '.raw': simulation._analyses[('dc', name)]
+                          for name in ('dc_lo', 'dc_r')})
+        self.assertEqual(list(results), ['dc_lo', 'dc_r'])
+        for name in ('dc_lo', 'dc_r'):
+            self.assertIs(results[name], raw_files[name + '.raw'].to_analysis.return_value)
 
     def test_duplicate_names_raise(self):
         simulation = self._make_simulation(self._divider())
@@ -188,6 +206,27 @@ class TestVacaskNetlistGeneration(unittest.TestCase):
         with self.assertRaises(ValueError):
             simulation.operating_point(analysis_name='x', run=False)              # other type
         self.assertEqual(list(simulation._analyses.items()), before)
+
+    def test_run_analyses_rejects_name_matching_default(self):
+        simulation = self._make_simulation(self._divider())
+        simulation.dc(Vin=slice(0, 1, 0.1), run=False)                    # writes dc1.raw
+        simulation.dc(Vin=slice(0, 1, 0.1), analysis_name='dc1', run=False)
+        server = mock.MagicMock()
+        with mock.patch.object(self.simulator, '_vacask_server', server):
+            with self.assertRaises(ValueError):
+                self.simulator.run_analyses(simulation)
+        server.assert_not_called()
+
+    def test_run_analyses_without_analyses_raises(self):
+        simulation = self._make_simulation(self._divider())
+        with self.assertRaises(ValueError):
+            self.simulator.run_analyses(simulation)
+
+    def test_run_analyses_not_implemented_by_base_simulator(self):
+        from InSpice.Spice.Simulator import Simulator as BaseSimulator
+        simulator = mock.MagicMock(SIMULATOR='other')
+        with self.assertRaises(NotImplementedError):
+            BaseSimulator.run_analyses(simulator, None)
 
     ##############################################
 

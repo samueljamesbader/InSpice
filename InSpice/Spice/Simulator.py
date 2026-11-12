@@ -170,3 +170,18 @@ class Simulator:
     def run(self, simulation):
         """Run the simulation and return the waveforms."""
         raise NotImplementedError
+
+    ##############################################
+
+    def run_analyses(self, simulation):
+        """Run all analyses of the simulation at once.
+
+        Returns a dict mapping each analysis' ``analysis_name`` to its waveforms. Analyses are
+        typically registered beforehand with ``run=False``, e.g.::
+
+            simulation.dc(Vin=slice(0, 1, .1), analysis_name='dc_lo', run=False)
+            simulation.dc(Vin=slice(1, 2, .1), analysis_name='dc_hi', run=False)
+            results = simulation.simulator.run_analyses(simulation)
+            results['dc_hi']
+        """
+        raise NotImplementedError(f"run_analyses is not supported by the {self.SIMULATOR} simulator")

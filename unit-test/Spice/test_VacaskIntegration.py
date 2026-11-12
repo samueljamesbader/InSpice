@@ -104,6 +104,40 @@ def test_dc_sweep():
     assert max_err < 0.001, f"DC sweep error too large: {max_err}"
     print("  PASS")
 
+def test_run_analyses():
+    print("=== run_analyses: two named DC sweeps in one VACASK run ===")
+    # Two independent loops: Va across 1k, Vb across 2k
+    circuit = Circuit('run_analyses')
+    circuit.V('a', 'na', circuit.gnd, 0)
+    circuit.R('a', 'na', circuit.gnd, kilo(1))
+    circuit.V('b', 'nb', circuit.gnd, 0)
+    circuit.R('b', 'nb', circuit.gnd, kilo(2))
+
+    simulator = make_simulator()
+    simulation = simulator.simulation(circuit)
+    simulation.dc(Va=slice(0, 1, 0.5), analysis_name='dc_a', run=False)
+    simulation.dc(Vb=slice(0, 2, 1), analysis_name='dc_b', run=False)
+    results = simulator.run_analyses(simulation)
+
+    assert list(results) == ['dc_a', 'dc_b']
+
+    # dc_a sweeps Va with Vb held at 0
+    dc_a = results['dc_a']
+    sweep_a = np.array(dc_a.sweep)
+    assert np.allclose(sweep_a, [0, 0.5, 1])
+    assert np.allclose(np.array(dc_a['na']), sweep_a)
+    assert np.allclose(-np.array(dc_a.branches['Va']), sweep_a / 1e3)
+    assert np.allclose(np.array(dc_a.branches['Vb']), 0)
+
+    # dc_b sweeps Vb with Va held at 0
+    dc_b = results['dc_b']
+    sweep_b = np.array(dc_b.sweep)
+    assert np.allclose(sweep_b, [0, 1, 2])
+    assert np.allclose(np.array(dc_b['nb']), sweep_b)
+    assert np.allclose(-np.array(dc_b.branches['Vb']), sweep_b / 2e3)
+    assert np.allclose(np.array(dc_b.branches['Va']), 0)
+    print("  PASS")
+
 def test_diode():
     print("=== Diode Model ===")
     circuit = Circuit('Diode Test')

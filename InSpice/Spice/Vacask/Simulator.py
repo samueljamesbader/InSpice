@@ -86,8 +86,27 @@ class VacaskSimulator(Simulator):
         if analyses:
             name, analysis_parameters = list(analyses.items())[-1]
             raw_filename = name + '.raw'
+            raw_file = self._vacask_server(
+                simulation, raw_files={raw_filename: analysis_parameters})[raw_filename]
         else:
-            analysis_parameters = raw_filename = None
-        raw_file = self._vacask_server(simulation,
-               raw_filename=raw_filename, analysis_parameters=analysis_parameters)
+            raw_file = next(iter(self._vacask_server(simulation).values()))
         return raw_file.to_analysis()
+
+    ##############################################
+
+    def run_analyses(self, simulation, *args, **kwargs):
+        """Run all analyses in one VACASK invocation; return {analysis_name: analysis}."""
+        analyses = self._raw_analyses(simulation)
+        if not analyses:
+            raise ValueError("Simulation has no analyses to run")
+        # Each analysis writes <analysis_name>.raw, so the names must be distinct. Unnamed analyses
+        # use a per-type default (e.g. dc1), which a user-given name may duplicate.
+        names = [a.analysis_name for a in simulation._analyses.values() if a._DEFAULT_NAME is not None]
+        duplicates = sorted({name for name in names if names.count(name) > 1})
+        if duplicates:
+            raise ValueError(
+                f"Analyses share raw file name(s) {duplicates}: a user-given analysis_name matches "
+                "the default name of an unnamed analysis")
+        raw_files = self._vacask_server(
+            simulation, raw_files={name + '.raw': analysis for name, analysis in analyses.items()})
+        return {name: raw_files[name + '.raw'].to_analysis() for name in analyses}

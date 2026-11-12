@@ -111,7 +111,15 @@ class VacaskServer:
 
     ##############################################
 
-    def __call__(self, simulation, raw_filename=None, analysis_parameters=None):
+    def __call__(self, simulation, raw_files=None):
+        """Run VACASK on *simulation* and read back its raw files.
+
+        *raw_files* maps each raw file name to read to the analysis parameters it belongs to (or
+        None). If *raw_files* is None, every raw file VACASK wrote is read (sorted by name), with
+        no analysis parameters.
+
+        Returns a dict mapping raw file name to :class:`VacaskRawFile`, in the order requested.
+        """
         self._logger.debug('Start the VACASK subprocess')
 
         tmp_dir = tempfile.mkdtemp()
@@ -138,24 +146,24 @@ class VacaskServer:
 
             self._parse_stdout(stdout, stderr)
 
-            # Read the expected raw file, or fall back to glob
-            if raw_filename:
+            # Read the expected raw files, or every raw file written
+            if raw_files is None:
+                raw_files = {os.path.basename(path): None
+                             for path in sorted(glob.glob(os.path.join(tmp_dir, '*.raw')))}
+                if not raw_files:
+                    raise RuntimeError("VACASK did not produce any raw output files")
+
+            results = {}
+            for raw_filename, analysis_parameters in raw_files.items():
                 raw_path = os.path.join(tmp_dir, raw_filename)
                 if not os.path.exists(raw_path):
                     raise RuntimeError(
                         f"Expected raw file {raw_filename} not found. "
                         f"Available: {os.listdir(tmp_dir)}")
-            else:
-                raw_files = sorted(glob.glob(os.path.join(tmp_dir, '*.raw')))
-                if not raw_files:
-                    raise RuntimeError("VACASK did not produce any raw output files")
-                raw_path = raw_files[0]
-
-            with open(raw_path, 'rb') as f:
-                output = f.read()
-
-            raw_file = VacaskRawFile(output, simulation=simulation, analysis_parameters=analysis_parameters)
+                with open(raw_path, 'rb') as f:
+                    results[raw_filename] = VacaskRawFile(
+                        f.read(), simulation=simulation, analysis_parameters=analysis_parameters)
         finally:
             shutil.rmtree(tmp_dir)
 
-        return raw_file
+        return results
