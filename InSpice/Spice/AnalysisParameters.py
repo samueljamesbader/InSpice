@@ -59,13 +59,23 @@ class AnalysisParameters:
 
     """Base class for analysis parameters"""
 
-    _ANALYSIS_NAME = None
+    _ANALYSIS_TYPE = None
+    # Default instance name used by simulators that name their analyses (Spectre/VACASK)
+    _DEFAULT_NAME = None
+    # Instance name given by the user (``analysis_name=`` argument), None if unset
+    name: str | None = None
 
     ##############################################
 
     @property
+    def analysis_type(self):
+        """Analysis type, i.e. the SPICE dot-card keyword (``dc``, ``op``, ``ac``, ...)"""
+        return self._ANALYSIS_TYPE
+
+    @property
     def analysis_name(self):
-        return self._ANALYSIS_NAME
+        """Analysis instance name: the user-given name, else a per-type default."""
+        return self.name or self._DEFAULT_NAME or self.analysis_type
 
     ##############################################
 
@@ -75,7 +85,7 @@ class AnalysisParameters:
     ##############################################
 
     def to_spice(self):
-        return '.{0.analysis_name} {1}'.format(self, join_list(self.to_list()))
+        return '.{0.analysis_type} {1}'.format(self, join_list(self.to_list()))
 
     def __str__(self):
         return self.to_spice()
@@ -90,10 +100,11 @@ class OperatingPointAnalysisParameters(AnalysisParameters):
 
     """This class defines analysis parameters for operating point analysis."""
 
-    _ANALYSIS_NAME = 'op'
+    _ANALYSIS_TYPE = 'op'
+    _DEFAULT_NAME = 'op1'
 
     def to_spectre(self, simulation=None):
-        return ['analysis op1 op']
+        return [f'analysis {self.analysis_name} op']
 
 ####################################################################################################
 
@@ -101,7 +112,7 @@ class DcSensitivityAnalysisParameters(AnalysisParameters):
 
     """This class defines analysis parameters for DC sensitivity analysis."""
 
-    _ANALYSIS_NAME = 'sens'
+    _ANALYSIS_TYPE = 'sens'
 
     ##############################################
 
@@ -125,7 +136,7 @@ class AcSensitivityAnalysisParameters(AnalysisParameters):
 
     """This class defines analysis parameters for AC sensitivity analysis."""
 
-    _ANALYSIS_NAME = 'sens'
+    _ANALYSIS_TYPE = 'sens'
 
     ##############################################
 
@@ -179,7 +190,8 @@ class DCAnalysisParameters(AnalysisParameters):
 
     """This class defines analysis parameters for DC analysis."""
 
-    _ANALYSIS_NAME = 'dc'
+    _ANALYSIS_TYPE = 'dc'
+    _DEFAULT_NAME = 'dc1'
 
     ##############################################
 
@@ -220,7 +232,7 @@ class DCAnalysisParameters(AnalysisParameters):
                 f'sweep {src} instance="{src}" parameter="dc" '
                 f'from={start} to={stop} step={step}'
             )
-        op_line = 'analysis op1 op'
+        op_line = f'analysis {self.analysis_name} op'
         if simulation is not None and simulation._node_set:
             ns_parts = []
             for key, value in simulation._node_set.items():
@@ -228,7 +240,7 @@ class DCAnalysisParameters(AnalysisParameters):
                 if node.startswith('V(') and node.endswith(')'):
                     node = node[2:-1]
                 ns_parts.append(f'"{node}"; {format_spectre_value(value)}')
-            op_line = f'analysis op1 op nodeset=[{"; ".join(ns_parts)}]'
+            op_line = f'analysis {self.analysis_name} op nodeset=[{"; ".join(ns_parts)}]'
         lines.append(op_line)
         return lines
 
@@ -238,7 +250,8 @@ class ACAnalysisParameters(AnalysisParameters):
 
     """This class defines analysis parameters for AC analysis."""
 
-    _ANALYSIS_NAME = 'ac'
+    _ANALYSIS_TYPE = 'ac'
+    _DEFAULT_NAME = 'ac1'
 
     ##############################################
 
@@ -286,7 +299,7 @@ class ACAnalysisParameters(AnalysisParameters):
 
     def to_spectre(self, simulation=None):
         from .Spectre import format_spectre_value
-        parts = ['analysis ac1 ac']
+        parts = [f'analysis {self.analysis_name} ac']
         parts.append(f"from={format_spectre_value(self._start_frequency)}")
         parts.append(f"to={format_spectre_value(self._stop_frequency)}")
         parts.append(f'mode="{self._variation}"')
@@ -299,7 +312,8 @@ class TransientAnalysisParameters(AnalysisParameters):
 
     """This class defines analysis parameters for transient analysis."""
 
-    _ANALYSIS_NAME = 'tran'
+    _ANALYSIS_TYPE = 'tran'
+    _DEFAULT_NAME = 'tran1'
 
     ##############################################
 
@@ -348,7 +362,7 @@ class TransientAnalysisParameters(AnalysisParameters):
 
     def to_spectre(self, simulation=None):
         from .Spectre import format_spectre_value
-        parts = ['analysis tran1 tran']
+        parts = [f'analysis {self.analysis_name} tran']
         parts.append(f"step={format_spectre_value(self._step_time)}")
         parts.append(f"stop={format_spectre_value(self._end_time)}")
         if self._max_time is not None:
@@ -373,7 +387,7 @@ class MeasureParameters(AnalysisParameters):
 
     """
 
-    _ANALYSIS_NAME = 'meas'
+    _ANALYSIS_TYPE = 'meas'
 
     ##############################################
 
@@ -402,7 +416,7 @@ class PoleZeroAnalysisParameters(AnalysisParameters):
 
     """This class defines analysis parameters for pole-zero analysis."""
 
-    _ANALYSIS_NAME = 'pz'
+    _ANALYSIS_TYPE = 'pz'
 
     ##############################################
 
@@ -448,7 +462,8 @@ class NoiseAnalysisParameters(AnalysisParameters):
 
     """This class defines analysis parameters for noise analysis."""
 
-    _ANALYSIS_NAME = 'noise'
+    _ANALYSIS_TYPE = 'noise'
+    _DEFAULT_NAME = 'noise1'
 
     ##############################################
 
@@ -515,7 +530,7 @@ class NoiseAnalysisParameters(AnalysisParameters):
 
     def to_spectre(self, simulation=None):
         from .Spectre import format_spectre_value
-        parts = ['analysis noise1 noise']
+        parts = [f'analysis {self.analysis_name} noise']
         output = str(self._output)
         # Strip SPICE V(...) wrapper — Spectre uses bare node name
         if output.startswith('V(') and output.endswith(')'):
@@ -534,7 +549,7 @@ class DistortionAnalysisParameters(AnalysisParameters):
 
     """This class defines analysis parameters for distortion analysis."""
 
-    _ANALYSIS_NAME = 'disto'
+    _ANALYSIS_TYPE = 'disto'
 
     ##############################################
 
@@ -590,7 +605,7 @@ class TransferFunctionAnalysisParameters(AnalysisParameters):
 
     """This class defines analysis parameters for transfer function (.tf) analysis."""
 
-    _ANALYSIS_NAME = 'tf'
+    _ANALYSIS_TYPE = 'tf'
 
     ##############################################
 

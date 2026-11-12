@@ -68,26 +68,26 @@ class VacaskSimulator(Simulator):
 
     ##############################################
 
-    # Maps analysis parameter class names to the instance names used in to_spectre()
-    _ANALYSIS_RAW_FILES = {
-        'OperatingPointAnalysisParameters': 'op1',
-        'DCAnalysisParameters': 'op1',
-        'ACAnalysisParameters': 'ac1',
-        'TransientAnalysisParameters': 'tran1',
-        'NoiseAnalysisParameters': 'noise1',
-    }
+    @staticmethod
+    def _raw_analyses(simulation):
+        """Analyses VACASK writes a raw file for, keyed by analysis name, in insertion order."""
+        return {
+            analysis.analysis_name: analysis
+            for analysis in simulation._analyses.values()
+            if analysis._DEFAULT_NAME is not None
+        }
+
+    ##############################################
 
     def run(self, simulation, *args, **kwargs):
-        # Determine the expected raw file name from the analysis type
-        raw_filename = None
-        raw_filename_analysis = None
-        for analysis in simulation._analyses.values():
-            class_name = type(analysis).__name__
-            if class_name in self._ANALYSIS_RAW_FILES:
-                raw_filename = self._ANALYSIS_RAW_FILES[class_name] + '.raw'
-                raw_filename_analysis = analysis
-                break
-
+        # Return the result of the most recently registered analysis: analyses are kept in call
+        # order, so it is the last one that VACASK writes out
+        analyses = self._raw_analyses(simulation)
+        if analyses:
+            name, analysis_parameters = list(analyses.items())[-1]
+            raw_filename = name + '.raw'
+        else:
+            analysis_parameters = raw_filename = None
         raw_file = self._vacask_server(simulation,
-               raw_filename=raw_filename, analysis_parameters=raw_filename_analysis)
+               raw_filename=raw_filename, analysis_parameters=analysis_parameters)
         return raw_file.to_analysis()

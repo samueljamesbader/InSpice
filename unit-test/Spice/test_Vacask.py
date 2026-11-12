@@ -114,7 +114,80 @@ class TestVacaskNetlistGeneration(unittest.TestCase):
 
         netlist = str(simulation)
         self.assertIn('sweep vin instance="vin" parameter="dc" from=0 to=5 step=0.1', netlist)
-        self.assertIn('analysis op1 op', netlist)
+        self.assertIn('analysis dc1 op', netlist)
+
+    ##############################################
+
+    def _divider(self):
+        circuit = Circuit('Named Analyses')
+        circuit.V('in', 'inp', circuit.gnd, 0)
+        circuit.R(1, 'inp', 'out', kilo(10))
+        circuit.R(2, 'out', circuit.gnd, kilo(10))
+        return circuit
+
+    def test_named_dc_sweeps_coexist(self):
+        simulation = self._make_simulation(self._divider())
+        simulation.dc(Vin=slice(0, 1, 0.1), analysis_name='dc_lo', run=False)
+        simulation.dc(Vin=slice(1, 2, 0.1), analysis_name='dc_hi', run=False)
+
+        self.assertEqual(len(simulation._analyses), 2)
+        lines = str(simulation).splitlines()
+        lo = lines.index('  analysis dc_lo op')
+        hi = lines.index('  analysis dc_hi op')
+        self.assertIn('from=0 to=1 step=0.1', lines[lo - 1])
+        self.assertIn('from=1 to=2 step=0.1', lines[hi - 1])
+
+    def test_unnamed_analysis_replaces_same_type(self):
+        simulation = self._make_simulation(self._divider())
+        simulation.dc(Vin=slice(0, 1, 0.1), run=False)
+        simulation.dc(Vin=slice(1, 2, 0.1), run=False)
+        self.assertEqual(len(simulation._analyses), 1)
+
+    def test_named_analyses_of_each_type(self):
+        simulation = self._make_simulation(self._divider())
+        simulation.operating_point(analysis_name='myop', run=False)
+        simulation.ac(variation='dec', number_of_points=10, start_frequency=1, stop_frequency=1e6,
+                      analysis_name='myac', run=False)
+        simulation.transient(step_time=1@u_us, end_time=1@u_ms, analysis_name='mytran', run=False)
+        netlist = str(simulation)
+        self.assertIn('analysis myop op', netlist)
+        self.assertIn('analysis myac ac', netlist)
+        self.assertIn('analysis mytran tran', netlist)
+        self.assertEqual(simulation._analyses[('op', 'myop')].analysis_type, 'op')
+
+    def test_run_uses_named_raw_file(self):
+        simulation = self._make_simulation(self._divider())
+        simulation.dc(Vin=slice(0, 1, 0.1), analysis_name='dc_lo', run=False)
+        server = mock.MagicMock()
+        with mock.patch.object(self.simulator, '_vacask_server', server):
+            self.simulator.run(simulation)
+        self.assertEqual(server.call_args.kwargs['raw_filename'], 'dc_lo.raw')
+
+    def test_run_returns_most_recent(self):
+        simulation = self._make_simulation(self._divider())
+        simulation.dc(Vin=slice(0, 1, 0.1), analysis_name='x', run=False)
+        server = mock.MagicMock()
+        with mock.patch.object(self.simulator, '_vacask_server', server):
+            simulation.dc(Vin=slice(0, 1, 0.1), analysis_name='y')
+            self.assertEqual(server.call_args.kwargs['raw_filename'], 'y.raw')
+            self.assertIs(server.call_args.kwargs['analysis_parameters'], simulation._analyses[('dc', 'y')])
+            # Unnamed: the second dc replaces the first and goes last
+            simulation.reset_analysis()
+            simulation.dc(Vin=slice(0, 1, 0.1), run=False)
+            simulation.operating_point(run=False)
+            simulation.dc(Vin=slice(0, 1, 0.1))
+            self.assertEqual(server.call_args.kwargs['raw_filename'], 'dc1.raw')
+            self.assertEqual(list(simulation._analyses), [('op', None), ('dc', None)])
+
+    def test_duplicate_names_raise(self):
+        simulation = self._make_simulation(self._divider())
+        simulation.dc(Vin=slice(0, 1, 0.1), analysis_name='x', run=False)
+        before = list(simulation._analyses.items())
+        with self.assertRaises(ValueError):
+            simulation.dc(Vin=slice(0, 1, 0.1), analysis_name='x', run=False)   # same type
+        with self.assertRaises(ValueError):
+            simulation.operating_point(analysis_name='x', run=False)              # other type
+        self.assertEqual(list(simulation._analyses.items()), before)
 
     ##############################################
 

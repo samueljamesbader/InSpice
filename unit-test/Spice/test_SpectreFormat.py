@@ -336,7 +336,7 @@ class TestAnalysisSpectre(unittest.TestCase):
         lines = ap.to_spectre()
         self.assertEqual(len(lines), 2)
         self.assertIn('sweep vin', lines[0])
-        self.assertIn('analysis op1 op', lines[1])
+        self.assertIn('analysis dc1 op', lines[1])
 
     def test_noise(self):
         from InSpice.Spice.AnalysisParameters import NoiseAnalysisParameters

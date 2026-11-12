@@ -83,8 +83,8 @@ class XyceSimulation(Simulation):
 
         # Generate .print directive for each analysis
         for analysis_parameters in self._analyses.values():
-            analysis_name = analysis_parameters.analysis_name
-            print_type = analysis_type_map.get(analysis_name, analysis_name)
+            analysis_type = analysis_parameters.analysis_type
+            print_type = analysis_type_map.get(analysis_type, analysis_type)
             lines += f'.print {print_type} {output_vars}'
 
         # Add measure statements

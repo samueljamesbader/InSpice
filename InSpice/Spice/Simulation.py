@@ -80,6 +80,18 @@ class Simulation:
     By default the analysis method runs the simulation and return the result, you can disable this
     feature using the parameter `run` set to `False`.
 
+    Every analysis method accepts an optional `analysis_name` argument giving the analysis instance
+    name (used by simulators which name analyses, e.g. VACASK writes ``<analysis_name>.raw``).
+    Named analyses are kept side by side, so several analyses of the same type can be put in one
+    simulation, e.g.::
+
+        simulation.dc(Vin=slice(0, 1, .1), analysis_name='dc_lo', run=False)
+        simulation.dc(Vin=slice(1, 2, .1), analysis_name='dc_hi', run=False)
+
+    Analyses are kept in call order. Without `analysis_name`, a new analysis replaces the previous
+    unnamed one of the same type (and goes at the end). A name can be used only once: reusing one
+    raises :class:`ValueError` (call :meth:`reset_analysis` to start over).
+
     .. warning:: In some cases NgSpice can perform several analyses one after the other. This case
                  is partially supported.
 
@@ -102,6 +114,7 @@ class Simulation:
         self._node_set = {}   # .nodeset
         self._saved_nodes = set()
         self._analyses = {}
+        self._pending_analysis_name = None   # set by _run() from the analysis_name= argument
 
         self.temperature = kwargs.get('temperature', self.DEFAULT_TEMPERATURE)
         self.nominal_temperature = kwargs.get('nominal_temperature', self.DEFAULT_TEMPERATURE)
@@ -301,6 +314,7 @@ class Simulation:
     ##############################################
 
     def reset_analysis(self):
+        """Remove all analyses."""
         self._analyses.clear()
 
     ##############################################
@@ -312,8 +326,26 @@ class Simulation:
 
     ##############################################
 
+    # Analyses are kept in call order, keyed by (analysis_type, name), where name is None for an
+    # unnamed analysis. An unnamed analysis replaces the previous unnamed one of the same type and
+    # goes at the end; a name may only be used once (across all types).
+
+    def _names_in_use(self):
+        return {name for _, name in self._analyses if name is not None}
+
+    def _check_name_free(self, name):
+        if name in self._names_in_use():
+            raise ValueError(f"Analysis name {name!r} is already in use")
+
     def _add_analysis(self, analysis_parameters):
-        self._analyses[analysis_parameters.analysis_name] = analysis_parameters
+        name = self._pending_analysis_name
+        key = (analysis_parameters.analysis_type, name)
+        if name is None:
+            self._analyses.pop(key, None)
+        else:
+            self._check_name_free(name)
+        analysis_parameters.name = name
+        self._analyses[key] = analysis_parameters
 
     ##############################################
 
@@ -740,12 +772,17 @@ class Simulation:
 
         log_desk = kwargs.pop('log_desk', None)
         run = kwargs.pop('run', True)
+        analysis_name = kwargs.pop('analysis_name', None)
 
         if 'probes' in kwargs:
             self.save(* kwargs.pop('probes'))
         
         # Execute analysis implementation
-        analysis_method(self, *args, **kwargs)
+        self._pending_analysis_name = analysis_name
+        try:
+            analysis_method(self, *args, **kwargs)
+        finally:
+            self._pending_analysis_name = None
 
         # Set simulator's specific settings
         self._simulator.customise(self)
