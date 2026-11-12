@@ -138,6 +138,56 @@ def test_run_analyses():
     assert np.allclose(np.array(dc_b.branches['Va']), 0)
     print("  PASS")
 
+def test_alter_instance_between_sweeps():
+    print("=== alter_instance between two DC sweeps ===")
+    circuit = Circuit('alter')
+    circuit.V('a', 'na', circuit.gnd, 0)
+    circuit.R('a', 'na', circuit.gnd, kilo(1))
+
+    simulator = make_simulator()
+    simulation = simulator.simulation(circuit)
+    simulation.dc(Va=slice(0, 1, 0.5), analysis_name='r1k', run=False)
+    simulation.alter_instance('Ra', r=kilo(4))
+    simulation.dc(Va=slice(0, 1, 0.5), analysis_name='r4k', run=False)
+    results = simulator.run_analyses(simulation)
+
+    assert list(results) == ['r1k', 'r4k']
+    for name, r in (('r1k', 1e3), ('r4k', 4e3)):
+        sweep = np.array(results[name].sweep)
+        assert np.allclose(sweep, [0, 0.5, 1])
+        assert np.allclose(-np.array(results[name].branches['Va']), sweep / r)
+    print("  PASS")
+
+def test_eager_runs_with_alter():
+    print("=== eager runs before and after an alter ===")
+    def make():
+        circuit = Circuit('eager alter')
+        circuit.V('a', 'na', circuit.gnd, 0)
+        circuit.R('a', 'na', circuit.gnd, kilo(1))
+        return make_simulator().simulation(circuit)
+
+    def current(analysis):
+        return -np.array(analysis.branches['Va'])
+
+    sweep = np.array([0, 0.5, 1])
+
+    # Unnamed: the second dc replaces the first and runs after the alter
+    simulation = make()
+    first = simulation.dc(Va=slice(0, 1, 0.5))
+    simulation.alter_instance('Ra', r=kilo(4))
+    second = simulation.dc(Va=slice(0, 1, 0.5))
+    assert np.allclose(current(first), sweep / 1e3)
+    assert np.allclose(current(second), sweep / 4e3)
+
+    # Named: run returns the analysis just added, not the first one
+    simulation = make()
+    x = simulation.dc(Va=slice(0, 1, 0.5), analysis_name='x')
+    simulation.alter_instance('Ra', r=kilo(4))
+    y = simulation.dc(Va=slice(0, 1, 0.5), analysis_name='y')
+    assert np.allclose(current(x), sweep / 1e3)
+    assert np.allclose(current(y), sweep / 4e3)
+    print("  PASS")
+
 def test_diode():
     print("=== Diode Model ===")
     circuit = Circuit('Diode Test')

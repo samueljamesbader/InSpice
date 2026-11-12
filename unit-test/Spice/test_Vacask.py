@@ -172,13 +172,13 @@ class TestVacaskNetlistGeneration(unittest.TestCase):
             simulation.dc(Vin=slice(0, 1, 0.1), analysis_name='y')
             y = simulation._analyses[('dc', 'y')]
             self.assertEqual(server.call_args.kwargs['raw_files'], {'y.raw': y})
-            # Unnamed: the second dc replaces the first and goes last
+            # Unnamed: dc, alter, dc -> the second dc replaces the first and goes last
             simulation.reset_analysis()
             simulation.dc(Vin=slice(0, 1, 0.1), run=False)
-            simulation.operating_point(run=False)
+            simulation.alter_instance('R1', r=2e3)
             simulation.dc(Vin=slice(0, 1, 0.1))
             self.assertEqual(list(server.call_args.kwargs['raw_files']), ['dc1.raw'])
-            self.assertEqual(list(simulation._analyses), [('op', None), ('dc', None)])
+            self.assertEqual(list(simulation._analyses), [('alter', 'alter1'), ('dc', None)])
 
     def test_run_analyses_returns_each_named_analysis(self):
         simulation = self._make_simulation(self._divider())
@@ -197,15 +197,48 @@ class TestVacaskNetlistGeneration(unittest.TestCase):
         for name in ('dc_lo', 'dc_r'):
             self.assertIs(results[name], raw_files[name + '.raw'].to_analysis.return_value)
 
+    def test_alter_between_analyses(self):
+        circuit = self._divider()
+        circuit.model('dmod', 'D', Is=1e-14)
+        simulation = self._make_simulation(circuit)
+        simulation.dc(Vin=slice(0, 1, 0.1), analysis_name='before', run=False)
+        simulation.alter_instance(circuit.R1, 'R2', r=kilo(2))
+        simulation.alter_model('dmod', type='x', vals=[1, 2])
+        simulation.dc(Vin=slice(0, 1, 0.1), analysis_name='after', run=False)
+        lines = [line.strip() for line in str(simulation).splitlines()]
+        start = lines.index('analysis before op')
+        self.assertEqual(lines[start + 1], 'alter instance("r1", "r2") r=2000')
+        self.assertEqual(lines[start + 2], 'alter model("dmod") type="x" vals=[1, 2]')
+        self.assertIn('analysis after op', lines[start + 4])
+        self.assertEqual(list(simulation._analyses),
+                         [('dc', 'before'), ('alter', 'alter1'), ('alter', 'alter2'), ('dc', 'after')])
+
+    def test_reregistered_analysis_moves_after_alter(self):
+        simulation = self._make_simulation(self._divider())
+        simulation.dc(Vin=slice(0, 1, 0.1), run=False)
+        simulation.alter_instance('R1', r=2e3)
+        simulation.dc(Vin=slice(0, 1, 0.1), run=False)
+        self.assertEqual(list(simulation._analyses), [('alter', 'alter1'), ('dc', None)])
+
     def test_duplicate_names_raise(self):
         simulation = self._make_simulation(self._divider())
         simulation.dc(Vin=slice(0, 1, 0.1), analysis_name='x', run=False)
+        simulation.alter_instance('R1', r=2e3, analysis_name='alter2')
         before = list(simulation._analyses.items())
         with self.assertRaises(ValueError):
             simulation.dc(Vin=slice(0, 1, 0.1), analysis_name='x', run=False)   # same type
         with self.assertRaises(ValueError):
             simulation.operating_point(analysis_name='x', run=False)              # other type
+        with self.assertRaises(ValueError):
+            simulation.alter_instance('R1', r=3e3, analysis_name='x')            # alter vs analysis
+        with self.assertRaises(ValueError):
+            simulation.dc(Vin=slice(0, 1, 0.1), analysis_name='alter2', run=False)  # analysis vs alter
         self.assertEqual(list(simulation._analyses.items()), before)
+        # Unnamed alters get fresh names, skipping ones in use, and accumulate
+        simulation.alter_instance('R1', r=4e3)
+        simulation.alter_instance('R1', r=5e3)
+        self.assertEqual([name for _, name in simulation._analyses],
+                         ['x', 'alter2', 'alter3', 'alter4'])
 
     def test_run_analyses_rejects_name_matching_default(self):
         simulation = self._make_simulation(self._divider())
@@ -216,6 +249,13 @@ class TestVacaskNetlistGeneration(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.simulator.run_analyses(simulation)
         server.assert_not_called()
+
+    def test_alter_not_supported_for_spice(self):
+        from InSpice.Spice.AnalysisParameters import AlterParameters
+        with self.assertRaises(NotImplementedError):
+            AlterParameters('instance', ['r1'], {'r': 1}).to_spice()
+        with self.assertRaises(ValueError):
+            AlterParameters('instance', ['r1'], {})
 
     def test_run_analyses_without_analyses_raises(self):
         simulation = self._make_simulation(self._divider())

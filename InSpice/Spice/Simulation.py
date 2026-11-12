@@ -39,6 +39,7 @@ from ..Tools.TextBuffer import TextBuffer
 from ..Unit import as_Degree, u_Degree
 from .AnalysisParameters import (
     ACAnalysisParameters,
+    AlterParameters,
     AcSensitivityAnalysisParameters,
     DCAnalysisParameters,
     DcSensitivityAnalysisParameters,
@@ -314,7 +315,7 @@ class Simulation:
     ##############################################
 
     def reset_analysis(self):
-        """Remove all analyses."""
+        """Remove all analyses (and alter steps)."""
         self._analyses.clear()
 
     ##############################################
@@ -326,9 +327,9 @@ class Simulation:
 
     ##############################################
 
-    # Analyses are kept in call order, keyed by (analysis_type, name), where name is None for an
-    # unnamed analysis. An unnamed analysis replaces the previous unnamed one of the same type and
-    # goes at the end; a name may only be used once (across all types).
+    # Analyses (including alter steps) are kept in call order, keyed by (analysis_type, name), where
+    # name is None for an unnamed analysis. An unnamed analysis replaces the previous unnamed one of
+    # the same type and goes at the end; a name may only be used once (across all types).
 
     def _names_in_use(self):
         return {name for _, name in self._analyses if name is not None}
@@ -346,6 +347,50 @@ class Simulation:
             self._check_name_free(name)
         analysis_parameters.name = name
         self._analyses[key] = analysis_parameters
+
+    ##############################################
+
+    def _add_alter(self, kind, targets, parameters, analysis_name=None):
+        alter = AlterParameters(kind, targets, parameters)
+        if analysis_name is None:
+            # A fresh name every time, so unnamed alters accumulate
+            names = self._names_in_use()
+            index = 1 + sum(isinstance(a, AlterParameters) for a in self._analyses.values())
+            while f'alter{index}' in names:
+                index += 1
+            analysis_name = f'alter{index}'
+        else:
+            self._check_name_free(analysis_name)
+        alter.name = analysis_name
+        self._analyses[(alter.analysis_type, analysis_name)] = alter
+        return alter
+
+    def alter_instance(self, *instances, analysis_name=None, **parameters):
+        """Change instance parameters for the analyses registered after this call.
+
+        *instances* are elements or element names (e.g. ``'R1'`` or ``circuit.R1``);
+        *parameters* use the simulator's parameter names, e.g.::
+
+            simulation.dc(Vin=slice(0, 1, .1), analysis_name='r1k', run=False)
+            simulation.alter_instance('R1', r=2e3)
+            simulation.dc(Vin=slice(0, 1, .1), analysis_name='r2k', run=False)
+
+        Alter steps accumulate, in call order. An optional *analysis_name* labels the step (it is
+        not written to the netlist); like analysis names, it must not already be in use.
+
+        Currently supported by VACASK only (emitted as a control-block ``alter`` command).
+        """
+        targets = [str(getattr(instance, 'name', instance)).lower() for instance in instances]
+        return self._add_alter('instance', targets, parameters, analysis_name)
+
+    def alter_model(self, *models, analysis_name=None, **parameters):
+        """Change model parameters for the analyses registered after this call.
+
+        *models* are models or model names; see :meth:`alter_instance`.
+        """
+        from .Spectre import spectre_identifier
+        targets = [spectre_identifier(str(getattr(model, 'name', model))) for model in models]
+        return self._add_alter('model', targets, parameters, analysis_name)
 
     ##############################################
 

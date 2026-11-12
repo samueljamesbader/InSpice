@@ -627,3 +627,65 @@ class TransferFunctionAnalysisParameters(AnalysisParameters):
 
     def to_list(self):
         return (self._outvar, self._insrc)
+
+####################################################################################################
+
+class AlterParameters(AnalysisParameters):
+
+    """A parameter change applied between analyses (VACASK ``alter`` control-block command).
+
+    It is not an analysis: it produces no output, and only takes effect for the analyses
+    registered after it.
+    """
+
+    _ANALYSIS_TYPE = 'alter'
+    _KINDS = ('instance', 'model')
+
+    ##############################################
+
+    def __init__(self, kind, targets, parameters):
+        if kind not in self._KINDS:
+            raise ValueError(f"alter kind must be one of {self._KINDS}, got {kind!r}")
+        if not targets:
+            raise ValueError("alter needs at least one target")
+        if not parameters:
+            raise ValueError("alter needs at least one parameter")
+        self._kind = kind
+        self._targets = list(targets)
+        self._parameters = dict(parameters)
+
+    ##############################################
+
+    @property
+    def kind(self):
+        return self._kind
+
+    @property
+    def targets(self):
+        return self._targets
+
+    @property
+    def parameters(self):
+        return self._parameters
+
+    ##############################################
+
+    def to_spice(self):
+        raise NotImplementedError("alter is only supported for VACASK")
+
+    ##############################################
+
+    @staticmethod
+    def _format_value(value):
+        from .Spectre import format_spectre_value
+        if isinstance(value, str):
+            return '"' + value.replace('\\', '\\\\').replace('"', '\\"') + '"'
+        if isinstance(value, (list, tuple)):
+            return '[' + ', '.join(AlterParameters._format_value(v) for v in value) + ']'
+        return format_spectre_value(value)
+
+    def to_spectre(self, simulation=None):
+        targets = ', '.join(f'"{target}"' for target in self._targets)
+        params = ' '.join(f'{key}={self._format_value(value)}'
+                          for key, value in self._parameters.items())
+        return [f'alter {self._kind}({targets}) {params}']
