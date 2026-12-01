@@ -832,15 +832,15 @@ class Simulation:
         # Set simulator's specific settings
         self._simulator.customise(self)
 
-        # Log the desk ?
-        message = 'desk' + os.linesep + str(self)
-        if log_desk:
-            self._logger.info(message)
-        else:
-            self._logger.debug(message)
-
-        # Run simulation ?
         if run:
+            # Log the desk ?
+            message = 'desk' + os.linesep + str(self)
+            if log_desk:
+                self._logger.info(message)
+            else:
+                self._logger.debug(message)
+
+            # Run simulation ?
             self._simulation_date = datetime.now()
             _ = self._simulator.run(self)
             self._simulation_duration = datetime.now() - self._simulation_date
