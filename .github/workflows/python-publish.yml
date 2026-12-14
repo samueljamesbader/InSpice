@@ -73,6 +73,8 @@ jobs:
           path: dist/
 
   pypi-publish-inspice:
+    # Only publish from upstream; forks lack the Trusted Publisher credentials.
+    if: github.repository == 'insim-ai/InSpice'
     runs-on: ubuntu-latest
     needs:
       - release-build
@@ -96,6 +98,8 @@ jobs:
           skip-existing: true
 
   pypi-publish-vacask-bin:
+    # Only publish from upstream; forks lack the Trusted Publisher credentials.
+    if: github.repository == 'insim-ai/InSpice'
     runs-on: ubuntu-latest
     needs:
       - vacask-bin-build
